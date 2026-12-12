@@ -1,17 +1,18 @@
-"""The PaddleOCR engine: a CPU build (PP-OCRv5 mobile) and an untested GPU build (PaddleOCR-VL).
+"""The PaddleOCR engine: a CPU build (PP-OCRv5 mobile) and a GPU build (PaddleOCR-VL).
 
 Ported from the LocalRouter paddle worker and the old OCR_Paddle_Model service. The CPU build
 uses the worker's PaddleOCR arguments exactly (every auto-downloading sub-model off and
 ``enable_mkldnn=False``) and keeps the worker's input limits and 0..100 confidence scale. The
-``paddleocr-vl`` build is UNTESTED: it has never been run against the real models and needs an
-NVIDIA GPU.
+``paddleocr-vl`` build needs an NVIDIA GPU; it has been run once on Windows 11 with an RTX 4050 Laptop (6 GB), on one clean page.
 """
 
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import io
 import math
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,7 @@ class OcrResult:
     """The text of one recognition run and a confidence on a 0..100 scale.
 
     ``confidence`` is ``None`` when no scored lines were found, or always for the
-    untested ``paddleocr-vl`` build.
+    ``paddleocr-vl`` build.
     """
 
     text: str
@@ -99,12 +100,24 @@ def _build_cpu(directory: Path) -> Any:
     )
 
 
-def _build_vl(directory: Path) -> Any:
-    """UNTESTED: the PaddleOCR-VL pipeline in this process on an NVIDIA GPU, from local folders.
+def _add_nvidia_dll_folders() -> None:
+    """On Windows, NVIDIA's pip packages (nvidia-cudnn-cu12, ...) keep their DLLs where Paddle does not look."""
+    if os.name != "nt":
+        return
+    spec = importlib.util.find_spec("nvidia")
+    for root in (spec.submodule_search_locations if spec else None) or ():
+        for folder in Path(root).glob("*/bin"):
+            if str(folder) not in os.environ["PATH"].split(os.pathsep):
+                os.environ["PATH"] = f"{folder}{os.pathsep}{os.environ['PATH']}"
+                os.add_dll_directory(str(folder))
 
-    This has never been run against the real models. It needs ``paddlepaddle-gpu``; with the
-    CPU package there is no GPU device and ``load`` fails.
+
+def _build_vl(directory: Path) -> Any:
+    """The PaddleOCR-VL pipeline in this process on an NVIDIA GPU, from local folders.
+
+    It needs ``paddlepaddle-gpu``; with the CPU package there is no GPU device and ``load`` fails.
     """
+    _add_nvidia_dll_folders()
     import paddle
 
     try:
@@ -118,13 +131,14 @@ def _build_vl(directory: Path) -> Any:
 
     try:
         return PaddleOCRVL(
+            pipeline_version="v1",  # the pinned weights; PaddleOCR defaults to a newer one
             vl_rec_model_dir=str(directory),
             layout_detection_model_dir=str(directory / "PP-DocLayoutV2"),
             use_doc_orientation_classify=False,
             use_doc_unwarping=False,
         )
     except Exception as exc:
-        raise RuntimeError("Failed to load PaddleOCR-VL (untested build; an NVIDIA GPU is required)") from exc
+        raise RuntimeError(f"Failed to load PaddleOCR-VL: {exc}") from exc
 
 
 def _recognize_cpu(predictor: Any, image: Any) -> tuple[str, float | None]:
@@ -156,14 +170,14 @@ def _recognize_cpu(predictor: Any, image: Any) -> tuple[str, float | None]:
 
 
 def _recognize_vl(predictor: Any, image: Any) -> tuple[str, None]:
-    """UNTESTED: one PaddleOCR-VL pass; layout + markdown, no confidence (always None)."""
+    """One PaddleOCR-VL pass; layout + markdown, no confidence (always None)."""
     import numpy as np
 
     array = np.ascontiguousarray(np.array(image.convert("RGB"))[:, :, ::-1])
     try:
         results = list(predictor.predict(array))
     except Exception as exc:
-        raise RuntimeError("PaddleOCR-VL recognition failed (untested build)") from exc
+        raise RuntimeError("PaddleOCR-VL recognition failed") from exc
 
     text = "\n\n".join(
         result.markdown["markdown_texts"] for result in results if hasattr(result, "markdown")
@@ -176,8 +190,7 @@ class PaddleOcr:
 
     ``ppocrv5-cpu`` (the default) runs PP-OCRv5 mobile detection + recognition on the CPU with the
     worker's exact PaddleOCR arguments and returns plain text lines with a confidence on a 0..100
-    scale. ``paddleocr-vl`` is UNTESTED: it runs PaddleOCR-VL on an NVIDIA GPU, has never been run
-    against the real models, and its confidence is always ``None``.
+    scale. ``paddleocr-vl`` runs PaddleOCR-VL on an NVIDIA GPU and its confidence is always ``None``.
 
     Calls on one instance run one at a time.
     """
@@ -194,7 +207,7 @@ class PaddleOcr:
 
         Raises ``ValueError`` for an unknown build, ``FileNotFoundError`` when the weights are
         missing, and ``RuntimeError`` when the engine cannot start (including no GPU for the
-        untested ``paddleocr-vl`` build).
+        ``paddleocr-vl`` build).
         """
         if build not in BUILDS:
             raise ValueError(f"Unknown build {build!r}; expected one of {BUILDS!r}")

@@ -1,4 +1,4 @@
-"""PaddleOCR as a library: PP-OCRv5 mobile OCR on the CPU, PaddleOCR-VL on a GPU (untested).
+"""PaddleOCR as a library: PP-OCRv5 mobile OCR on the CPU, PaddleOCR-VL on a GPU.
 
 Public names: :data:`BUILDS`, :data:`DEFAULT_BUILD`, :func:`download`, :class:`OcrResult`,
 :class:`PaddleOcr`.
