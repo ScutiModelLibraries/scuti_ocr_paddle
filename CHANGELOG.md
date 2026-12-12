@@ -1,19 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
-### Playground works behind a path-prefix proxy
+The PaddleOCR service became a library. `OCR_Paddle_Model` (at git tag `service-final`) was ported into `scuti_ocr_paddle`: the web server, tokens, admin page, Docker, and settings are gone; what remains is `download(folder, build)`, the `OcrResult` dataclass, and the `PaddleOcr` class.
 
-The Try it panel built its request URLs from the page origin, so behind ServiceHub (`/s/<id>/`) it called the hub's root and got 404 Not Found. It now resolves routes against the service root (`../` from the admin page). Same-origin checking is unchanged.
-
-
-### Playground: no token to paste
-
-The Try it panel signs in with a temporary public token made from the admin session (named `playground (temporary)`, valid 1 day, revoked on sign-out or when the tab closes), so the service token field is hidden and choices such as voices load by themselves. The token shows in the tokens list while it lives.
-
-
-- First version, built from `OCR_SGLang_Model`: one service with two OCR models chosen by the hardware. PaddleOCR-VL (GPU model server plus layout pipeline) on a Linux NVIDIA GPU with compute capability 8.0 or higher and `min_vram_mb` of memory; PP-OCRv5 mobile on the CPU otherwise. `device` setting `auto`, `gpu` or `cpu`; `GET /v1/device` and the admin page show the choice and the reason.
-- Only the chosen model's weights are checked, downloaded and loaded (two Hub repositories each; one combined revision string on the Updates card).
-- `POST /v1/ocr` (one PNG, JPEG or WebP image as the body) replaces SGLang's chat forwarding. No streaming, no answer cache, calls run one at a time.
-- Docker: one Dockerfile with `FLAVOR=cpu|gpu` build argument, `docker-compose.gpu.yml` adds the NVIDIA GPU. `run.bat` Run starts the CPU model natively (`uv sync --group cpu`).
-- Not run yet: the Dockerfile, the weight repository ids, the PaddleOCR and PaddleOCRVL arguments and the GPU memory minimum are unverified.
+- Two builds: `ppocrv5-cpu` (default, PP-OCRv5 mobile detection + recognition on the CPU, the worker's exact PaddleOCR arguments with every auto-downloading sub-model off and `enable_mkldnn=False`) and `paddleocr-vl` (PaddleOCR-VL on an NVIDIA GPU, confidence `None`).
+- `paddleocr-vl` is UNTESTED: it has never been run against the real models, needs an NVIDIA GPU, and its PaddleOCR arguments come from Baidu's docs without a GPU host to verify them.
+- CPU build keeps the worker's limits: one static PNG/JPEG/WEBP image, at most 10 MiB and 16,000,000 pixels, one recognition at a time, confidence on a 0..100 scale.
+- Weights download with `huggingface_hub.snapshot_download`: `PaddlePaddle/PP-OCRv5_mobile_{det,rec}` for `ppocrv5-cpu`, `PaddlePaddle/PaddleOCR-VL` (pinned revision) for `paddleocr-vl`.
+- Linux needs `libgl1`, `libglib2.0-0`, and `libgomp1` (OpenCV not headless, PaddlePaddle OpenMP).
