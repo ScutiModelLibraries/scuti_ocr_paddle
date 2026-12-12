@@ -7,7 +7,7 @@ Ported from the `OCR_Paddle_Model` service (git tag `service-final`) and its Loc
 ## Install
 
 ```bash
-uv add "scuti-ocr-paddle @ git+https://github.com/ModelLibraries/scuti_ocr_paddle.git"
+uv add "scuti-ocr-paddle @ git+https://github.com/ScutiModelLibraries/scuti_ocr_paddle.git"
 ```
 
 ## Builds
